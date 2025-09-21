@@ -14,7 +14,18 @@ from src.dependencies.logger import Logger, get_logger
 from src.exceptions import BaseError
 from src.routers import HealthRouter, SampleRouter
 from src.schemas import Response
-
+#tambahan
+from fastapi import FastAPI, HTTPException, UploadFile, File
+from pydantic import BaseModel
+from typing import List
+import google.generativeai as genai
+from google.generativeai.types import GenerationConfig
+import json
+import uvicorn
+import io
+import os
+from dotenv import load_dotenv
+load_dotenv()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -140,3 +151,59 @@ def server():
         log_level=config.logging.level.lower(),
         reload=True if config.environment == Environment.DEVELOPMENT else False,
     )
+
+
+API_KEY = os.getenv("GEMINI_API_KEY")
+model = genai.GenerativeModel('gemini-1.5-pro-latest')
+
+genai.configure(api_key=API_KEY)
+
+app = FastAPI()
+
+class PosterInfo(BaseModel):
+    data_size: str
+    price: str
+
+gemini_response_schema = {
+    "type": "ARRAY",
+    "items": {
+        "type": "OBJECT",
+        "properties": {
+            "data_size": {"type": "STRING", "description": "Ukuran kuota data, cth: '1.5GB'"},
+            "price": {"type": "STRING", "description": "Harga paket, cth: 'Rp 25.000'"},
+        },
+    },
+}
+
+@app.post("/extract-poster-info", response_model=List[PosterInfo])
+async def extract_poster_info(file: UploadFile = File(...)):
+    try:
+        image_data = await file.read()
+        
+        prompt_parts = [
+            "Ekstrak kuota data dan harga dari poster ini. Berikan hasilnya dalam format JSON.",
+            {"mime_type": file.content_type, "data": image_data},
+        ]
+        
+        generation_config = GenerationConfig(
+            response_mime_type="application/json",
+            response_schema=gemini_response_schema
+        )
+        
+        response = model.generate_content(
+            contents=prompt_parts,
+            generation_config=generation_config
+        )
+        
+        json_string = response.text
+        list_of_dicts = json.loads(json_string)
+        
+        validated_list: List[PosterInfo] = [PosterInfo(**item) for item in list_of_dicts]
+        
+        return validated_list
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Terjadi kesalahan saat memproses gambar: {str(e)}")
+
+if __name__ == "__main__":
+    uvicorn.run(app, host="127.0.0.1", port=8000)

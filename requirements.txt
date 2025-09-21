@@ -69,6 +69,7 @@ googleapis-common-protos==1.70.0
     #   google-cloud-audit-log
     #   grpc-google-iam-v1
     #   grpcio-status
+google-generativeai
 greenlet==3.2.3
     # via sqlalchemy
 grpc-google-iam-v1==0.14.2
